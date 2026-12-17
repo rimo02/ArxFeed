@@ -1,0 +1,8 @@
+FROM python:3.12-slim
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+ARG EMBEDDINGS=0
+RUN if [ "$EMBEDDINGS" = "1" ]; then pip install --no-cache-dir sentence-transformers; fi
+COPY . .
+CMD ["sh","-c","alembic upgrade head && exec uvicorn main:app --host 0.0.0.0 --no-access-log"]

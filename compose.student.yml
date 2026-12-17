@@ -1,0 +1,14 @@
+services:
+  api:
+    image: paperflow-api:student
+  beat:
+    image: paperflow-api:student
+  worker:
+    image: paperflow-api:student
+    command: celery -A worker:queue worker --loglevel WARNING --pool=solo --concurrency=1
+  db:
+    command: postgres -c shared_buffers=32MB -c max_connections=50 -c work_mem=2MB
+  web:
+    command: ["node", "node_modules/next/dist/bin/next", "start", "--hostname", "0.0.0.0"]
+    environment:
+      NODE_OPTIONS: --max-old-space-size=256

@@ -1,0 +1,10 @@
+{$SITE_HOST} {
+    encode zstd gzip
+    header Referrer-Policy "strict-origin-when-cross-origin"
+    handle /api/* {
+        reverse_proxy api:8000
+    }
+    handle {
+        reverse_proxy web:3000
+    }
+}
