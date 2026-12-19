@@ -112,6 +112,20 @@ def refresh():
                 if str(exc) == "badResumptionToken":
                     ar.checkpoint("live:partial", token=None)
                 logging.warning("Recent metadata refresh: %s", type(exc).__name__)
+                if not ar.cooldown():
+                    try:
+                        from db import save
+                        docs = asyncio.run(ar.query(search_query="all:*", start=0,
+                            sortBy="submittedDate", sortOrder="descending", max_results=100))
+                        if docs:
+                            with Session.begin() as s:
+                                for d in docs:
+                                    save(s, d)
+                            ar.checkpoint(LATEST, updated=time.time(), next_check=time.time()+1800,
+                                          partial=True, source="atom", total=len(docs))
+                            return
+                    except Exception as fallback:
+                        logging.warning("Atom fallback failed: %s", type(fallback).__name__)
                 ar.checkpoint(
                     LATEST,
                     updated=old.get("updated"),

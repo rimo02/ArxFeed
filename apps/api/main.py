@@ -31,7 +31,8 @@ async def lifespan(app):
     async def daily():
         while True:
             try:
-                await asyncio.to_thread(guest_feed.prepare)
+                if env("GUEST_AI_KEY"):
+                    await asyncio.to_thread(guest_feed.prepare)
             except Exception:
                 logging.warning("Daily edition preparation unavailable")
             await asyncio.sleep(300)
@@ -172,6 +173,7 @@ def state(s, u):
 @api.get("/profile")
 def profile(u=Depends(current), s=Depends(session)):
     return dict(
+        preview=not u.name and env("GUEST_PREVIEW") == "1",
         name=u.name,
         ai=personal.describe(s, u),
         prefs=u.prefs,
@@ -485,7 +487,10 @@ def live(
     q: str = Query(min_length=2, max_length=180),
     cursor: int = Query(0, ge=0, le=9980),
     provider: str = Query("", pattern="^(OpenAlex|arXiv|local)?$"),
+    u=Depends(current),
 ):
+    if not u.name and env("GUEST_PREVIEW") == "1":
+        fail(401, "Sign in to search beyond the daily picks")
     if not q.strip():
         fail(422, "Enter a search query")
     return discovery.search(q, cursor, provider)
@@ -542,8 +547,17 @@ def feed(
     u=Depends(current),
     s=Depends(session),
 ):
+    if not u.name and env("GUEST_PREVIEW") == "1":
+        if req.url.path.endswith(("/feed", "/feed/for-you")) and mode == "for-you":
+            return guest_feed.page(cursor, limit)
+        fail(401, "Sign in to continue beyond the daily picks")
     if not u.name and req.url.path.endswith("/feed/for-you"):
         return guest_feed.page(cursor,limit)
+    if (env("GUEST_PREVIEW") == "1" and u.name and mode == "for-you"
+            and req.url.path.endswith(("/feed", "/feed/for-you"))
+            and not any((q, category, subjects, author, since, depth, difficulty))
+            and not s.get(Credential, u.id)):
+        return guest_feed.page(cursor, limit, archive=True)
     st = state(s, u)
     if req.url.path.endswith("/trending"):
         mode = "trending"

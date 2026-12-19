@@ -28,4 +28,5 @@ celerybeat-schedule*
 /mobile.png
 /profile-*.png
 /paperflow-student.tar.gz
+/paperflow-latest.tar.gz
 /taxonomy.tmp

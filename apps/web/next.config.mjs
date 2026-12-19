@@ -7,7 +7,9 @@ export default {
       {
         source: "/api/:path*",
         destination:
-          (process.env.API_URL || "http://127.0.0.1:8000") + "/api/:path*",
+          (process.env.API_URL || (process.env.VERCEL
+            ? "https://paperflow.blackmeadow-9d0b5bf2.eastasia.azurecontainerapps.io"
+            : "http://127.0.0.1:8000")) + "/api/:path*",
       },
     ];
   },

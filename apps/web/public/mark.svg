@@ -1,1 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><defs><linearGradient id="silver" x2="0.35" y2="1"><stop stop-color="#fff"/><stop offset=".42" stop-color="#a3a3a3"/><stop offset=".63" stop-color="#fafafa"/><stop offset="1" stop-color="#888"/></linearGradient></defs><path fill="url(#silver)" d="M2 11 21 2l17 7-20 10zm0 9 6-3 10 5 14-7 6 3-20 10zm0 9 6-3 10 5 14-7 6 3-20 10z"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" role="img" aria-label="ArxFeed">
+  <rect width="40" height="40" rx="10" fill="#101115"/>
+  <path d="M6 32 17 7h6l11 25h-7L20 15l-7 17Z" fill="#fafafa"/>
+  <path d="m16 29 2-5h13l2 5Z" fill="#77e5cf"/>
+</svg>

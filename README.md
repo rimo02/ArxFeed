@@ -1,4 +1,6 @@
-# PaperFlow
+# ArxFeed
+
+[Open ArxFeed](https://arxfeed.vercel.app) · [Privacy](https://arxfeed.vercel.app/privacy.html)
 
 Research discovery through vertical reels. Open http://localhost:3000 and use the mouse wheel, touch, arrows or Space. Open QLoRA and expand the original diagram to see the caption and PDF page. Open [Schanuel’s conjecture](http://localhost:3000/?paper=schanuel) for a proof sketch and independent verification link. Use More for collections, highlights, notes, comparisons, topic follows and feedback. Guest data lives in the database and is linked to a cookie.
 
@@ -6,11 +8,11 @@ Research discovery through vertical reels. Open http://localhost:3000 and use th
 
 1. Register or sign in under Profile. Open Settings → Your AI provider (on mobile, Profile → Settings).
 2. Choose OpenAI, Anthropic or Gemini. Enter a model ID that supports JSON output and enough context, and paste the corresponding API key. Set a daily request cap (default 10, maximum 500).
-3. Automatic preparation is selected by default for new keys. Leave it checked to prepare the current For You post and up to three upcoming arXiv papers after a short pause. PaperFlow warms the figure cache in parallel and submits one AI request at a time in feed order. This can spend credits on papers you skip. Other feeds request analysis after four seconds on an active reel or upon opening a Deep dive. Uncheck the option for manual AI requests only.
+3. Automatic preparation is selected by default for new keys. Leave it checked to prepare the current For You post and up to three upcoming arXiv papers after a short pause. ArxFeed warms the figure cache in parallel and submits one AI request at a time in feed order. This can spend credits on papers you skip. Other feeds request analysis after four seconds on an active reel or upon opening a Deep dive. Uncheck the option for manual AI requests only.
 4. Preparation follows the visible personalized feed. Moving to another post replaces the queue and hiding the tab stops new work. Requests already sent may finish and be billed. Cached readings and previously started jobs are reused. The daily cap is enforced on the server across tabs. Licensed figure extraction does not use AI credits and can continue after the daily cap.
 5. Review provider-reported token usage in Settings. Counts reset at midnight UTC. Requests include failed attempts. Token counts can be incomplete on errors. Your provider controls billing. Remove key deletes the credential. Account deletion removes private readings and usage as well.
 
-The key is sent to the PaperFlow backend and encrypted at rest with Fernet. Operator access to the running server must be trusted. The key is never returned through profile/export or placed in a task payload. Local SQLite creates apps/api/local.key on first use. Protect it with OS permissions and store separately from DB backups. **PostgreSQL requires PAPERFLOW_KEY in the server environment for BYOK**. Generate a stable secret with the command below, store it in the protected .env or a secret manager and keep it out of logs and source control. Changing the key makes prior credentials unreadable. The web application does not need provider secrets.
+The key is sent to the ArxFeed backend and encrypted at rest with Fernet. Operator access to the running server must be trusted. The key is never returned through profile/export or placed in a task payload. Local SQLite creates apps/api/local.key on first use. Protect it with OS permissions and store separately from DB backups. **PostgreSQL requires PAPERFLOW_KEY in the server environment for BYOK**. Generate a stable secret with the command below, store it in the protected .env or a secret manager and keep it out of logs and source control. Changing the key makes prior credentials unreadable. The web application does not need provider secrets.
 
 ```sh
 python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
@@ -22,7 +24,7 @@ Analysis runs as a background API task. A private cache is keyed by account, pap
 
 Search accepts keywords, an arXiv ID, or an arxiv.org abstract/PDF URL. Leave the optional filters blank for archive-wide discovery. Applying an author, category, date, depth or difficulty filter searches the saved collection. An identifier resolves the current indexed version through a local hit or OAI GetRecord. Keyword results use arXiv Atom, with a fallback to OpenAlex filtered to arXiv locations. Only canonical arxiv.org identifiers are accepted. Queries may reach both services. The fallback can lack version, abstract or category metadata and is labeled accordingly. Set OPENALEX_API_KEY server-side for a separate optional quota.
 
-GET /api/v1/live?q=... returns pages of 20 results. Pass the returned next as cursor and source as provider to continue. Identical queries share a lock and cached page IDs for an hour. PaperFlow respects Retry-After, pauses repeated searches during throttling, and can use prior matches when upstream services are offline. These protections cannot ensure availability for an uncached ID. GET /api/v1/archive reports the local count and last refresh. Search results and recent metadata remain in the database so bookmarks, notes and evidence links survive refreshes.
+GET /api/v1/live?q=... returns pages of 20 results. Pass the returned next as cursor and source as provider to continue. Identical queries share a lock and cached page IDs for an hour. ArxFeed respects Retry-After, pauses repeated searches during throttling, and can use prior matches when upstream services are offline. These protections cannot ensure availability for an uncached ID. GET /api/v1/archive reports the local count and last refresh. Search results and recent metadata remain in the database so bookmarks, notes and evidence links survive refreshes.
 
 ## Feed preparation
 
@@ -54,7 +56,7 @@ npm.cmd ci
 npm.cmd run dev
 ```
 
-For a production frontend build run `npm.cmd run build` and then `npm.cmd start -- --hostname 127.0.0.1` in apps/web. On Linux use .venv/bin/python and npm. The API serves [OpenAPI docs](http://localhost:8000/docs), /health and /ready. The frontend proxies /api to port 8000. Set API_URL **at frontend build time** to override. State-changing API requests need the X-PaperFlow header set to 1, the configured origin and session cookie. SQLite defaults to apps/api/paperflow.db when launched as above.
+For a production frontend build run `npm.cmd run build` and then `npm.cmd start -- --hostname 127.0.0.1` in apps/web. On Linux use .venv/bin/python and npm. The API serves [OpenAPI docs](http://localhost:8000/docs), /health and /ready. The frontend proxies /api to port 8000. Set API_URL **at frontend build time** to override. State-changing API requests need the X-ArxFeed header set to 1, the configured origin and session cookie. SQLite defaults to apps/api/paperflow.db when launched as above.
 
 ## Scheduled imports and PostgreSQL
 
@@ -99,7 +101,7 @@ python worker.py rss
 - apps/web/app contains the Next.js App Router UI, typed API helpers, topic icons, original PDF figures, KaTeX and React Flow. TanStack Query fetches pages, Zustand manages dialogs. CSS snap and a bounded reel window handle navigation.
 - apps/api/main.py handles FastAPI routes, Argon2 password accounts, OAuth, authorization and opaque sessions. db.py holds SQLAlchemy models and recommendation scoring. Versions are retained separately. Several entities including authors, evidence, analyses, notes and collections are represented using JSON or keyed interaction rows in this MVP.
 - apps/api/ingestion.py implements RSS, Atom and OAI. worker.py schedules and batches work. novelty.py validates structured abstract excerpts and rejects unsupported excerpts, links and priority claims. It cannot independently establish novelty. The user’s auto-analysis setting controls generation on viewed reels. Operator-managed AI is separate and disabled by default.
-- starter.json contains 52 arXiv records. announcements.json contains 24 additional CC BY 4.0 RSS announcements. Source titles, authors, arXiv identifiers, abstracts and licenses are retained. Whitespace is normalized. See [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). PaperFlow is independent of arXiv. Source papers remain subject to their respective rights. Review redistribution and attribution before public hosting.
+- starter.json contains 52 arXiv records. announcements.json contains 24 additional CC BY 4.0 RSS announcements. Source titles, authors, arXiv identifiers, abstracts and licenses are retained. Whitespace is normalized. See [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). ArxFeed is independent of arXiv. Source papers remain subject to their respective rights. Review redistribution and attribution before public hosting.
 - editorial.py provides 12 curated readings. schanuel.py adds one separately labeled formal result linking to [OpenAI’s scope document](https://github.com/openai/math/blob/0a7d702ba75db81ba09de7600adeefcd637588c1/lean/docs/382.md) and [MIT checks](https://math.mit.edu/~drew/schanuel/). The date is the report date. Explanatory art and examples are illustrative. Unaudited preprints and automated extracts are not verified scientific consensus.
 
 ## Verification

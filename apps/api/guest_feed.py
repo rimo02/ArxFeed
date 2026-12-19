@@ -1,68 +1,60 @@
 """A single UTC edition for anonymous For You readers, independent of events."""
 import asyncio
 import datetime
-import hashlib
 import logging
 import time
 
 from sqlalchemy.exc import IntegrityError
 
-from db import Job, Paper, Session, Source, env, select
+from db import Job, Paper, Session, env, select
 from excerpts import preview
 import novelty
-import sources
 
 
 def today():
     return datetime.datetime.now(datetime.timezone.utc).date().isoformat()
 
 
-def select_edition(s, date):
-    recent = list(s.scalars(select(Paper).order_by(Paper.date.desc(), Paper.id).limit(1200)))
-    featured = s.scalars(select(Paper).where(
-        Paper.data["analysis"]["scope"].as_string().is_not(None)
-    ).order_by(Paper.date.desc(), Paper.id).limit(100))
-    images = set(s.scalars(select(Source.paper).where(Source.figure["page"].as_integer().is_not(None))))
-    papers = {x.id:x.data for x in [*recent,*featured] if x.id!="schanuel"
-              and not x.data.get("withdrawn") and x.data.get("abstract") and x.data.get("categories")}
-    def quality(p):
-        reading = preview(p).get("analysis",{})
-        groups = reading.get("claims",{})
-        jitter = int(hashlib.sha256((date+p["id"]).encode()).hexdigest()[:6],16)/2**24
-        return (2*(p["id"] in images)+sources.licensed(p)+
-                sum(bool(groups.get(k)) for k in ("innovation","method","results"))+3*jitter)
+SIZE = 35
+PREFIX = "daily-v2:"
 
+
+def select_edition(s, date):
+    recent = s.scalars(select(Paper).where(Paper.date <= date)
+                       .order_by(Paper.date.desc(), Paper.id.desc()).limit(2000))
+    seen = set()
+    for old in s.scalars(select(Job).where(Job.key.startswith(PREFIX), Job.key < PREFIX+date)
+                         .order_by(Job.key.desc()).limit(30)):
+        seen.update(p["id"] for p in old.info["items"])
     chosen = []
-    fields = set()
-    def field(p):
-        return p["categories"][0].split(".")[0]
-    def add(p):
-        chosen.append(p)
-        fields.add(field(p))
-    if "2305.14314" in papers:
-        add(papers.pop("2305.14314"))
-    ranked = sorted(papers.values(),key=quality,reverse=True)
-    for p in ranked:
-        if len(chosen)>=8:
+    for row in recent:
+        p = row.data
+        if (p["id"] in seen or p["id"] == "schanuel" or p.get("withdrawn")
+                or not p.get("abstract") or not p.get("categories")):
+            continue
+        if (datetime.date.fromisoformat(date)-datetime.date.fromisoformat(row.date)).days > 7:
+            if chosen or seen:
+                break
+            # During an upstream outage use the newest indexed week.
+            date = row.date
+        chosen.append(preview(p))
+        if len(chosen) == SIZE:
             break
-        if field(p) not in fields:
-            add(p)
-    for p in ranked:
-        if len(chosen)>=8:
-            break
-        if p not in chosen:
-            add(p)
-    return [preview(p) for p in chosen]
+    return chosen
 
 
 def edition():
     date=today()
-    key="guest-edition:"+date
+    key=PREFIX+date
     with Session() as s:
         existing=s.get(Job,key)
         if existing:
             return existing.info
         info=dict(day=date,items=select_edition(s,date),created=time.time())
+        if not info["items"]:
+            prior = s.scalar(select(Job).where(Job.key.startswith(PREFIX), Job.key < key)
+                             .order_by(Job.key.desc()).limit(1))
+            return prior.info if prior else info
         s.add(Job(key=key,info=info))
         try:
             s.commit()
@@ -72,9 +64,14 @@ def edition():
         return info
 
 
-def page(cursor,limit):
+def page(cursor,limit,archive=False):
     issue=edition()
-    items=issue["items"]
+    items=list(issue["items"])
+    if archive:
+        with Session() as s:
+            for old in s.scalars(select(Job).where(Job.key.startswith(PREFIX), Job.key < PREFIX+issue["day"])
+                                 .order_by(Job.key.desc()).limit(29)):
+                items.extend(old.info["items"])
     return dict(guestEdition=issue["day"],total=len(items),items=items[cursor:cursor+limit],
                 next=cursor+limit if cursor+limit<len(items) else None)
 
@@ -85,10 +82,13 @@ def prepare():
     provider=env("GUEST_AI_PROVIDER")
     model=env("GUEST_AI_MODEL")
     key=env("GUEST_AI_KEY")
-    cap=min(8,max(0,int(env("GUEST_AI_DAILY") or 0)))
+    cap=min(SIZE,max(0,int(env("GUEST_AI_DAILY") or 0)))
+    if today()!=date or not key or not model or cap < 1:
+        return
     with Session.begin() as s:
         for prefix in ("guest-work:","guest-call:","guest-edition:"):
             s.query(Job).filter(Job.key.startswith(prefix),Job.key<prefix+date).delete(synchronize_session=False)
+    attempted = completed = 0
     for i,p in enumerate(issue["items"]):
         if today()!=date:
             break
@@ -104,8 +104,6 @@ def prepare():
                 s.rollback()
                 continue
         try:
-            if sources.licensed(p) and p["id"]!="2305.14314":
-                sources.source(p)
             if (not key or not model or provider not in ("openai","gemini","anthropic")
                 or p.get("analysis",{}).get("scope")!="Excerpts" or today()!=date):
                 continue
@@ -118,14 +116,33 @@ def prepare():
                     continue
             else:
                 continue
+            attempted += 1
             analysis,used=asyncio.run(novelty.detailed(p,provider,model,key))
             with Session.begin() as s:
-                row=s.get(Job,"guest-edition:"+date,with_for_update=True)
+                row=s.get(Job,PREFIX+date,with_for_update=True)
                 items=list(row.info["items"])
                 items[i]=dict(items[i],analysis=analysis)
                 row.info=dict(row.info,items=items)
                 paper=s.get(Paper,p["id"],with_for_update=True)
                 if paper and paper.version==p["version"] and not paper.data.get("analysis"):
                     paper.data=dict(paper.data,analysis=analysis)
-        except Exception:
-            logging.warning("Guest preparation skipped for %s",p["id"])
+            completed += 1
+        except Exception as exc:
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            reason = type(exc).__name__
+            if status and "user location is not supported" in exc.response.text.lower():
+                reason = "unsupported_location"
+            logging.warning("Daily analysis %s: %s HTTP %s",p["id"],reason,status)
+            with Session.begin() as s:
+                failure=s.get(Job,marker)
+                failure.info=dict(failure.info,error=reason,status=status)
+            if status in (400, 401, 403, 404, 429):
+                break
+    if attempted and not completed:
+        raise RuntimeError("No daily AI analyses were saved")
+
+
+if __name__ == "__main__":
+    import discovery
+    discovery.refresh()
+    prepare()

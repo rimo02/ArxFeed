@@ -31,7 +31,7 @@ const plans: Record<string, { name: string; url: string; detail: string }> = {
     name: "Claude",
     url: "https://platform.claude.com/settings/billing",
     detail:
-      "Use Claude API credits. Claude.ai subscriptions do not grant PaperFlow access to your chat allowance.",
+      "Use Claude API credits. Claude.ai subscriptions do not grant ArxFeed access to your chat allowance.",
   },
 };
 function Billing({ provider }: { provider: string }) {
@@ -64,7 +64,7 @@ function Usage({ ai }: { ai: AI }) {
           ? ai.calls +
             " of " +
             ai.daily +
-            " PaperFlow requests used · " +
+            " ArxFeed requests used · " +
             ai.tokens.toLocaleString() +
             " reported tokens"
           : "Search, scroll and read source excerpts without an API key."}
@@ -85,7 +85,7 @@ function Usage({ ai }: { ai: AI }) {
         </>
       )}
       <small>
-        Sign-in connects your profile. PaperFlow cannot see your subscription
+        Sign-in connects your profile. ArxFeed cannot see your subscription
         balance.
       </small>
     </section>
@@ -105,6 +105,7 @@ export function Credentials({
   async function update(body?: any) {
     try {
       await api("profile/ai", body, body ? "PUT" : "DELETE");
+      sessionStorage.removeItem("pf");
       location.reload();
     } catch (e: any) {
       fail(e.message);
@@ -205,7 +206,7 @@ export function Credentials({
               <input
                 name="automatic"
                 type="checkbox"
-                defaultChecked={ai.configured ? ai.automatic : true}
+                defaultChecked={ai.configured ? ai.automatic : false}
               />
               Prepare the current paper and the next three in For You.
               Elsewhere, analyze only when opening a deep dive. Existing
@@ -219,7 +220,7 @@ export function Credentials({
               </small>
             ) : (
               <small>
-                PaperFlow encrypts your key on the server. Paper excerpts go to
+                ArxFeed encrypts your key on the server. Paper excerpts go to
                 your chosen provider, which bills your account. Failed requests
                 can count. Preparing papers you skip can use your daily quota.
                 Cached analyses are private and free to reopen.
@@ -553,7 +554,7 @@ export function PaperChat({
         {thread.map((turn, i) => (
           <div key={i}>
             <p className="chatQuestion">{turn.question}</p>
-            <small>✦ PaperFlow · {turn.scope}</small>
+            <small>✦ ArxFeed · {turn.scope}</small>
             <p className="chatReply">{turn.answer}</p>
             {turn.citations.map(({ page, quote }, j) => (
               <details key={j} className="evidence">

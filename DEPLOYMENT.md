@@ -1,4 +1,6 @@
-# PaperFlow sign-in and deployment
+# ArxFeed sign-in and deployment
+
+Production runs at https://arxfeed.vercel.app with Google callback https://arxfeed.vercel.app/api/v1/oauth/google. Deploy only apps/web to Vercel. Set API_URL to the Azure API origin and ORIGIN on Azure to the public Vercel URL. Keep existing PAPERFLOW_KEY and X-PaperFlow identifiers for compatibility.
 
 ## Free local pilot
 
@@ -33,8 +35,8 @@ Use the exact address in the browser and the same origin in the API configuratio
 | GitHub | `http://localhost:3000/api/v1/oauth/github` | `https://research.example.com/api/v1/oauth/github` |
 | ChatGPT | `http://localhost:3000/api/v1/oauth/openai` | `https://research.example.com/api/v1/oauth/openai` |
 
-1. In [Google Auth Platform](https://console.cloud.google.com/auth/clients), create or select a project. Configure Branding, Audience and contact details. Choose External for public users, add test users during testing and publish the audience when ready. Create a Web application client. Add the callback under Authorized redirect URIs. Store the client ID and secret as GOOGLE_ID and GOOGLE_SECRET. PaperFlow requests openid and profile. Complete any verification requested by Google before public launch.
-2. In [GitHub OAuth Apps](https://github.com/settings/applications/new), create an OAuth App named PaperFlow. Enter the homepage origin and the callback URL. Register the app, copy the client ID and generate a client secret. Use GITHUB_ID and GITHUB_SECRET.
+1. In [Google Auth Platform](https://console.cloud.google.com/auth/clients), create or select a project. Configure Branding, Audience and contact details. Choose External for public users, add test users during testing and publish the audience when ready. Create a Web application client. Add the callback under Authorized redirect URIs. Store the client ID and secret as GOOGLE_ID and GOOGLE_SECRET. ArxFeed requests openid and profile. Complete any verification requested by Google before public launch.
+2. In [GitHub OAuth Apps](https://github.com/settings/applications/new), create an OAuth App named ArxFeed. Enter the homepage origin and the callback URL. Register the app, copy the client ID and generate a client secret. Use GITHUB_ID and GITHUB_SECRET.
 3. For [Sign in with ChatGPT](https://developers.openai.com/siwc/website), request partner access through your OpenAI representative. Register the exact callbacks the partner program permits. Use OPENAI_ID and, for a confidential client, OPENAI_SECRET. The implementation uses authorization code with S256 PKCE, a nonce, RS256 verification and a form-body secret for confidential clients. Confirm that method matches the registration before enabling it. An OpenAI API key cannot serve as a sign-in client.
 
 OAuth identifies users by provider and stable account ID. Google, GitHub, ChatGPT and password sign-ins create separate profiles. There is no automatic account merging or subscription transfer.

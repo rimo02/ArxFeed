@@ -132,11 +132,15 @@ function Feed() {
     queryFn: () => api("profile"),
   });
   const st: State = user.data?.state || {};
+  const preview = !!user.data?.preview;
+  useEffect(() => {
+    if (preview && (mode !== "For You" || filters || pos >= 35)) reset();
+  }, [preview]);
   const params = new URLSearchParams(filters);
   const live = params.get("remote") === "1";
   const feed = useInfiniteQuery({
     queryKey: ["feed", mode, filters, revision],
-    enabled: !!user.data && !solo.length,
+    enabled: !!user.data && !solo.length && (!preview || (mode === "For You" && !filters)),
     initialPageParam: { cursor: 0, snapshot: 0, provider: "" },
     retry: false,
     queryFn: ({ pageParam: { cursor, snapshot, provider } }) =>
@@ -210,9 +214,10 @@ function Feed() {
   const guestEdition =
     !!head?.guestEdition &&
     !solo.length &&
-    !user.data?.name &&
     mode === "For You";
-  const slideCount = papers.length + Number(guestEdition);
+  const atEnd = !solo.length && mode === "For You" && !filters &&
+    !!papers.length && !feed.hasNextPage && !feed.isFetchingNextPage;
+  const slideCount = papers.length + Number(atEnd);
   useEffect(() => {
     if (!guestEdition) return;
     const rollover = Date.parse(head.guestEdition + "T00:00:00Z") + 86400000;
@@ -247,6 +252,10 @@ function Feed() {
       });
   };
   function reset(m = "For You", f = "", arr: Paper[] = [], s = "") {
+    if (preview && (m !== "For You" || f || arr.length)) {
+      show("Profile");
+      return;
+    }
     setMode(m);
     setFilters(f);
     setSolo(arr);
@@ -436,7 +445,7 @@ function Feed() {
       <aside>
         <button className="brand" onClick={() => reset()}>
           <img src="/mark.svg" alt="" />
-          PaperFlow
+          ArxFeed
         </button>
         <nav>
           {navigation.map((Icon, i) => (
@@ -453,6 +462,7 @@ function Feed() {
           ))}
         </nav>
         <div className="bottom">
+          <a href="/privacy.html" style={{fontSize: 13, padding: "0 12px"}}>Privacy</a>
           <button onClick={toggle}>
             {dark ? <Sun /> : <Moon />}
             <span>{dark ? "Light" : "Dark"} mode</span>
@@ -759,7 +769,7 @@ function Feed() {
                     </section>
                   );
                 })}
-                {guestEdition && (
+                {atEnd && (
                   <section
                     className="editionEnd"
                     aria-hidden={pos !== papers.length}
@@ -772,25 +782,28 @@ function Feed() {
                     <div>
                       <Sparkles size={38} />
                       <small>
-                        DAILY PICKS · {head.guestEdition} · {papers.length}{" "}
+                        {guestEdition ? "DAILY PICKS" : "FOR YOU"} · {papers.length}{" "}
                         PAPERS
                       </small>
-                      <h1>That’s today’s edition.</h1>
+                      <h1>You’ve reached the end.</h1>
                       <p>
-                        Sign in to continue your research journey. Get a feed
-                        that learns from what you read, save and follow.
+                        {!user.data?.name
+                          ? "Sign in to browse earlier editions. Connect your own API key for a curated feed."
+                          : !user.data?.ai?.configured
+                            ? "Connect your own API key for more papers tailored to what you read, save and follow. Your provider may charge for AI analysis."
+                            : "You’re caught up. Explore another topic or come back for new papers."}
                       </p>
                       <button
                         className="primary"
-                        onClick={() => show("Profile")}
+                        onClick={() => show(!user.data?.name ? "Profile" : user.data?.ai?.configured ? "Explore" : "Settings")}
                       >
-                        Sign in to continue <ArrowRight />
+                        {!user.data?.name ? "Sign in to continue" : user.data?.ai?.configured ? "Explore topics" : "Connect an API key"} <ArrowRight />
                       </button>
                       <button className="mini" onClick={() => jump(0)}>
-                        Revisit today’s picks
+                        Back to the top
                       </button>
                       <small>
-                        New picks every day at 00:00 UTC. No AI key needed.
+                        New papers appear at the top when available.
                       </small>
                     </div>
                   </section>
@@ -880,7 +893,7 @@ function Feed() {
             <div className="bar">
               <h2>
                 {panel === "Profile" && !user.data?.name
-                  ? "Sign in to PaperFlow"
+                  ? "Sign in to ArxFeed"
                   : panel}
               </h2>
               <button aria-label="Close" onClick={() => show("")}>
@@ -1097,7 +1110,9 @@ function Feed() {
               <>
                 {!user.data?.name && panel === "Profile" ? (
                   <div className="authIntro">
-                    Save papers, follow topics and personalize your feed.
+                    Sign in to keep scrolling and save papers. AI usage requires
+                    a separate connection in Settings.
+                    {" "}<a href="/privacy.html">Privacy policy</a>
                   </div>
                 ) : (
                   <>
@@ -1116,7 +1131,7 @@ function Feed() {
                       aria-label="Sign-in providers"
                     >
                       {["openai", "google", "github"].map((id) => {
-                        const enabled = user.data?.providers?.includes(id);
+                        if (!user.data?.providers?.includes(id)) return null;
                         const label =
                           id === "openai"
                             ? "ChatGPT"
@@ -1135,37 +1150,20 @@ function Feed() {
                             <span>Continue with {label}</span>
                           </>
                         );
-                        return enabled ? (
+                        return (
                             <a
                               key={id}
                               className="authProvider"
                               href={"/api/v1/oauth/" + id}
+                              onClick={() => { if (preview) sessionStorage.removeItem("pf"); }}
                           >
                             {content}
                             <SignInArrow size={17} />
                           </a>
-                        ) : (
-                          <details key={id}>
-                            <summary className="authProvider">
-                              {content}
-                              <small>
-                                {user.isLoading ? "Checking…" : "Setup needed"}
-                              </small>
-                            </summary>
-                            <div className="authHelp">
-                              {label} sign-in is unavailable on this server.{" "}
-                              {id === "openai"
-                                ? "The administrator needs an approved OpenAI partner client."
-                                : "The administrator needs to configure a " +
-                                  label +
-                                  " OAuth client."}{" "}
-                              You can sign in with email below.
-                            </div>
-                          </details>
                         );
                       })}
                     </div>
-                    <div className="authDivider">or use email</div>
+                    <div className="authDivider">{user.data?.providers?.length ? "or use email" : "Use email"}</div>
                     <form
                       onSubmit={(e) => {
                         e.preventDefault();
@@ -1177,7 +1175,10 @@ function Feed() {
                             ).value,
                           Object.fromEntries(new FormData(e.currentTarget)),
                         )
-                          .then(() => location.reload())
+                          .then(() => {
+                            if (preview) sessionStorage.removeItem("pf");
+                            location.reload();
+                          })
                           .catch(error);
                       }}
                     >

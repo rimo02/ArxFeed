@@ -183,7 +183,7 @@ async def request(url):
     limiter = redis() if env("REDIS_URL") else LocalGate()
     with gate(limiter):
         async with httpx.AsyncClient(
-            timeout=35, headers={"User-Agent": env("ARXIV_AGENT", "PaperFlow/1.0")}
+            timeout=35, headers={"User-Agent": env("ARXIV_AGENT", "ArxFeed/1.0")}
         ) as client:
 
             async def bounded():
