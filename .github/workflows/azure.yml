@@ -1,0 +1,79 @@
+name: Deploy Azure
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/api/**"
+      - "deploy/aca/**"
+      - ".github/workflows/azure.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: arxfeed-student-production
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.repository == 'rimo02/ArxFeed' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 27
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      REGISTRY: paperflowe716498df1
+      RELEASE_IMAGE: paperflowe716498df1.azurecr.io/paperflow:git-${{ github.sha }}
+      AZURE_SUBSCRIPTION_ID: ${{ fromJSON(vars.ARXFEED_AZURE).subscription }}
+      AZURE_CORE_OUTPUT: none
+      LIVE_FEED: '0'
+      GUEST_AI_DAILY: '0'
+      DAILY_AI_CALLS: '0'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Test API, worker and database migrations
+        run: |
+          pip install --quiet -r apps/api/requirements.txt
+          python -m pytest -q
+          (cd apps/api && alembic upgrade head)
+      - name: Sign in to Azure with the main branch identity
+        uses: azure/login@8216e11d8cd9b42fe925c852af8e76311ff067ac # v2
+        with:
+          client-id: ${{ fromJSON(vars.ARXFEED_AZURE).client }}
+          tenant-id: ${{ fromJSON(vars.ARXFEED_AZURE).tenant }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+      - name: Build on the included Linux runner
+        run: |
+          az acr login -n "$REGISTRY"
+          docker build --cache-from "$REGISTRY.azurecr.io/paperflow:build-cache" --build-arg BUILDKIT_INLINE_CACHE=1 -f deploy/aca/Dockerfile -t "$RELEASE_IMAGE" .
+      - name: Check the built image without external data or AI requests
+        run: |
+          docker run --rm --network none -e LIVE_FEED=0 -e DATABASE_URL=sqlite:////tmp/check.db "$RELEASE_IMAGE" sh -ec '
+            alembic upgrade head
+            python -c "import main, dashboard, guest_feed, discovery; assert guest_feed.SIZE == 35"
+            test -s /web/.next/BUILD_ID
+            node --version
+          '
+          docker run -d --name arx-test -p 127.0.0.1:8099:8000 -e LIVE_FEED=0 -e DATABASE_URL=sqlite:////tmp/check.db "$RELEASE_IMAGE"
+          curl -fsS --retry 12 --retry-delay 2 --retry-connrefused http://127.0.0.1:8099/ready
+          docker rm -f arx-test
+      - name: Publish immutable commit image
+        run: |
+          docker push "$RELEASE_IMAGE"
+          docker tag "$RELEASE_IMAGE" "$REGISTRY.azurecr.io/paperflow:build-cache"
+          docker push "$REGISTRY.azurecr.io/paperflow:build-cache"
+      - name: Release API and scheduled worker
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA" || { echo 'Superseded by a newer commit'; exit 1; }
+          python deploy/aca/release.py
+      - name: Remove local registry login
+        if: always()
+        run: docker logout "$REGISTRY.azurecr.io"

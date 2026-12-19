@@ -49,3 +49,13 @@
 !apps/web/public/sw.js
 !apps/web/public/privacy.html
 !apps/web/tsconfig.json
+!apps/api/*.py
+!apps/api/migrations/**/*.py
+!apps/web/app/**/*.tsx
+!apps/web/app/**/*.ts
+!apps/web/app/**/*.css
+!apps/web/app/**/*.json
+!apps/web/public/**/*.svg
+!apps/web/public/**/*.png
+!apps/web/public/**/*.html
+!apps/web/public/**/*.js

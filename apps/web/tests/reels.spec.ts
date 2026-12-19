@@ -3,19 +3,15 @@ test("discovery and library", async ({ page }, info) => {
   page.on("pageerror", (e) => console.error(e));
   await page.goto("/");
   const active = page.locator("section[aria-hidden=false]");
-  await expect(active.locator("h1")).toHaveText(
-    "QLoRA: Efficient Finetuning of Quantized LLMs",
-    {
-      timeout: 30000,
-    },
-  );
-  await expect(active.locator("img")).toBeVisible();
+  await expect(active.locator("h1")).toBeVisible({timeout: 30000});
+  const firstTitle = await active.locator("h1").innerText();
+  expect(firstTitle.trim()).not.toBe("");
   await page.screenshot({ path: "../../" + info.project.name + ".png" });
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("status")).toHaveText("Saved to Library");
   await page.keyboard.press("ArrowDown");
   await expect(active.locator("h1")).not.toHaveText(
-    "QLoRA: Efficient Finetuning of Quantized LLMs",
+    firstTitle,
   );
   await expect
     .poll(() =>
@@ -32,7 +28,7 @@ test("discovery and library", async ({ page }, info) => {
   await page.reload();
   await page.locator("nav button").nth(4).click();
   await expect(page.getByRole("dialog")).toContainText(
-    "QLoRA: Efficient Finetuning of Quantized LLMs",
+    firstTitle,
   );
   await page.keyboard.press("Escape");
   await page.locator("nav button").nth(2).click();

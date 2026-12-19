@@ -2,7 +2,9 @@ import {test,expect} from '@playwright/test'
 test("Latest pages through cached posts while updates run",async({page})=>{
  await page.goto('/')
  await page.getByRole("button",{name:"Latest",exact:true}).click()
- await expect(page.getByText("All categories")).toBeVisible()
+ const subject = page.getByRole("combobox",{name:"Subject",exact:true})
+ await expect(subject).toBeVisible()
+ await expect(subject.locator("option:checked")).toHaveText("All categories")
  const active=page.locator('section[aria-hidden=false] h1')
  await expect(active).toBeVisible()
  const first=await active.innerText()

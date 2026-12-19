@@ -16,7 +16,7 @@ test("archive import and source evidence", async ({ page }) => {
   await page.keyboard.press("Escape");
   await current.getByText("Deep dive").click();
   await page.getByText("Connect your key for AI analysis").click();
-  await expect(page.getByText("Sign in to connect a key")).toBeVisible();
+  await expect(page.getByText("Sign in to unlock AI settings")).toBeVisible();
 });
 test("private automatic analysis and page citation", async ({ page }) => {
   let calls = 0;
