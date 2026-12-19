@@ -161,7 +161,7 @@ class Detailed(BaseModel):
         )
 
 
-async def detailed(p, provider, model, key, pages=None, personal=True, usage=None):
+async def detailed(p, provider, model, key, pages=None, personal=True, usage=None, *, concise=False):
     sources = passages(p, pages)
     if personal and provider=="ollama":
         from local_reading import interpret
@@ -176,6 +176,13 @@ async def detailed(p, provider, model, key, pages=None, personal=True, usage=Non
         "Do not speculate. Skip unsupported fields. Tags are concise topic labels. No markdown. Use this schema: "
         + json.dumps(Detailed.model_json_schema())
     )
+    if concise:
+        prompt += (
+            " For this response only include innovation, tags and difficulty. "
+            "Give a short plain-language summary of the contribution in innovation.explanation. "
+            "Use source 'abstract' and copy one exact supporting sentence into quote. "
+            "Avoid numbers and omit all optional claims."
+        )
     data = json.dumps(dict(title=p["title"], passages=sources), ensure_ascii=False)
     output, used = await request_json(provider, model, key, prompt, data, personal, usage)
     return Detailed.model_validate_json(output).verified(p,sources,provider,model), used

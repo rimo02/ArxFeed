@@ -42,9 +42,9 @@ def test_admin_budget_and_restarts(c,monkeypatch):
     for key,value in dict(PROVIDER="openai",KEY="test-key",MODEL="test",DAILY="1").items():
         monkeypatch.setenv("GUEST_AI_"+key,value)
     calls=[]
-    async def generate(p,provider,model,key):
+    async def generate(p,provider,model,key,**kwargs):
         calls.append(p["id"])
-        return {"scope":"Abstract","new":"Shared"},50
+        return fake_summary(provider),50
     monkeypatch.setattr(guest_feed.novelty,"detailed",generate)
     guest_feed.prepare()
     guest_feed.prepare()
@@ -60,9 +60,9 @@ def test_daily_archive_and_cap(c, monkeypatch):
         dict(id=f"{d}-{i}", version=1, analysis=dict(scope="Excerpts")) for i in range(35)
     ])
     calls = []
-    async def analyze(p, provider, model, key):
+    async def analyze(p, provider, model, key, **kwargs):
         calls.append(p["id"])
-        return {"scope": "Abstract"}, 1
+        return fake_summary(provider), 1
     monkeypatch.setattr(guest_feed.novelty, "detailed", analyze)
     for name, value in dict(PROVIDER="openai", MODEL="mock", KEY="fake", DAILY="50").items():
         monkeypatch.setenv("GUEST_AI_"+name, value)
@@ -83,12 +83,73 @@ def test_publisher_failure_is_visible(c, monkeypatch):
         dict(id=str(i), version=1, analysis=dict(scope="Excerpts")) for i in range(3)])
     for key, value in dict(PROVIDER="gemini", KEY="fake", MODEL="mock", DAILY="35").items():
         monkeypatch.setenv("GUEST_AI_"+key, value)
-    async def reject(*args):
+    async def reject(*args, **kwargs):
         req = httpx.Request("POST", "https://example.org")
         httpx.Response(400, request=req, text="User location is not supported").raise_for_status()
     monkeypatch.setattr(guest_feed.novelty, "detailed", reject)
-    with pytest.raises(RuntimeError, match="No daily"):
-        guest_feed.prepare()
+    assert guest_feed.prepare()["verified"] == 0
     with Session() as s:
         assert s.get(Job, "guest-work:"+date+":0").info["error"] == "unsupported_location"
         assert not s.get(Job, "guest-call:"+date+":1")
+
+def fake_summary(provider):
+    return dict(scope="Abstract", new="Shared", provider=provider,
+                claims={"innovation": [{"quote": "Supported by abstract"}]})
+
+
+def mock_edition(monkeypatch, date):
+    monkeypatch.setattr(guest_feed, "today", lambda: date)
+    monkeypatch.setattr(guest_feed, "select_edition", lambda s, d: [
+        dict(id=str(i), title="Title", abstract="The model learns from examples.",
+             version=1, analysis=dict(scope="Excerpts")) for i in range(35)])
+    for k, v in dict(PROVIDER="gemini", MODEL="mock", KEY="fake", DAILY="45").items():
+        monkeypatch.setenv("GUEST_AI_" + k, v)
+    waits = []
+    monkeypatch.setattr(guest_feed.time, "sleep", waits.append)
+    return waits
+
+
+def test_retry_validation_rate_limit_and_restart(c, monkeypatch):
+    import httpx
+    import json
+    date = "2099-05-01"
+    waits = mock_edition(monkeypatch, date)
+    calls = []
+
+    async def gemini(provider, model, key, prompt, *args):
+        calls.append(prompt)
+        if len(calls) == 1:
+            req = httpx.Request("POST", "https://example.org")
+            httpx.Response(429, request=req, headers={"Retry-After": "41"}).raise_for_status()
+        quote = "Incorrect supporting text." if len(calls) <= 10 else "The model learns from examples."
+        return json.dumps(dict(innovation=dict(source="abstract", quote=quote,
+                          explanation="Learning from examples."), tags=["Learning"],
+                          difficulty="Beginner")), 1
+
+    monkeypatch.setattr(guest_feed.novelty, "request_json", gemini)
+    result = guest_feed.prepare()
+    assert result == dict(verified=35, target=35, papers=35, requests=45, complete=True)
+    assert waits[0] == 41
+    assert all(("omit all optional" in p) == (i >= 35) for i, p in enumerate(calls))
+    assert guest_feed.prepare() == result
+    assert len(calls) == 45
+    assert all(guest_feed.verified(p) for p in guest_feed.page(0, 35)["items"])
+    with Session() as s:
+        assert s.get(Job, guest_feed.PREFIX + date).info["coverage"] == result
+
+
+def test_incomplete_is_durable_and_budget_is_hard(c, monkeypatch):
+    date = "2099-06-01"
+    mock_edition(monkeypatch, date)
+    calls = []
+    async def fail(p, *args, **kwargs):
+        calls.append(p["id"])
+        if p["id"] == "0":
+            return fake_summary("gemini"), 1
+        raise TimeoutError()
+    monkeypatch.setattr(guest_feed.novelty, "detailed", fail)
+    result = guest_feed.prepare()
+    assert not result["complete"] and result["verified"] == 1
+    assert guest_feed.prepare() == result
+    assert len(calls) == 45 and calls.count("0") == 1
+    assert len(set(calls[:35])) == 35

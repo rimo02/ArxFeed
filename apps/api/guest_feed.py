@@ -76,73 +76,118 @@ def page(cursor,limit,archive=False):
                 next=cursor+limit if cursor+limit<len(items) else None)
 
 
-def prepare():
-    issue=edition()
-    date=issue["day"]
-    provider=env("GUEST_AI_PROVIDER")
-    model=env("GUEST_AI_MODEL")
-    key=env("GUEST_AI_KEY")
-    cap=min(SIZE,max(0,int(env("GUEST_AI_DAILY") or 0)))
-    if today()!=date or not key or not model or cap < 1:
-        return
+def verified(p):
+    a = p.get("analysis") or {}
+    return bool(a.get("provider") and a.get("new", "").strip()
+                and a.get("scope") in ("Abstract", "PDF excerpts")
+                and a.get("claims", {}).get("innovation"))
+
+
+def progress(row):
+    items = row.info["items"]
+    done = sum(map(verified, items))
+    stats = dict(verified=done, target=SIZE, papers=len(items),
+                 requests=row.info.get("requests", 0), complete=done == SIZE)
+    row.info = dict(row.info, coverage=stats)
+    return stats
+
+
+def reserve(date, cap):
+    # Serialize short reservations, never hold a database lock during generation.
     with Session.begin() as s:
-        for prefix in ("guest-work:","guest-call:","guest-edition:"):
-            s.query(Job).filter(Job.key.startswith(prefix),Job.key<prefix+date).delete(synchronize_session=False)
-    attempted = completed = 0
-    for i,p in enumerate(issue["items"]):
-        if today()!=date:
-            break
-        # Unique durable reservations prevent duplicate jobs across workers or restarts.
-        with Session.begin() as s:
-            marker="guest-work:"+date+":"+str(i)
-            if s.get(Job,marker):
+        row = s.get(Job, PREFIX + date, with_for_update=True)
+        prefix = "guest-call:" + date + ":"
+        used = s.query(Job).filter(Job.key.startswith(prefix)).count()
+        if used >= cap or today() != date:
+            return None
+        candidates = []
+        for i, p in enumerate(row.info["items"]):
+            if verified(p):
                 continue
-            s.add(Job(key=marker,info={"id":p["id"]}))
-            try:
-                s.flush()
-            except IntegrityError:
-                s.rollback()
-                continue
+            marker = "guest-work:" + date + ":" + str(i)
+            work = s.get(Job, marker)
+            info = work.info if work else {}
+            n = info.get("attempts", 0)
+            if n < 3 and info.get("lease", 0) <= time.time() and not info.get("fatal"):
+                candidates.append((n, i, p, marker))
+        if not candidates:
+            return None
+        n, i, p, marker = min(candidates)
+        info = dict(id=p["id"], attempts=n + 1, lease=time.time() + 180)
+        s.merge(Job(key=marker, info=info))
+        s.add(Job(key=prefix + str(used), info={"id": p["id"]}))
+        row.info = dict(row.info, requests=used + 1)
+        progress(row)
+        return i, p, marker, n
+
+
+def prepare():
+    date = edition()["day"]
+    provider, model, key = (env("GUEST_AI_" + k) for k in ("PROVIDER", "MODEL", "KEY"))
+    cap = max(0, min(45, int(env("GUEST_AI_DAILY") or 0)))
+    if not key or not model or not cap:
+        return
+    if date != today() or date < (env("GUEST_AI_START") or ""):
+        raise RuntimeError("No eligible daily edition")
+    if provider not in ("openai", "gemini", "anthropic"):
+        raise RuntimeError("Unsupported publisher provider")
+    with Session.begin() as s:
+        for prefix in ("guest-work:", "guest-call:", "guest-edition:"):
+            s.query(Job).filter(Job.key.startswith(prefix), Job.key < prefix + date).delete(synchronize_session=False)
+    failures = 0
+    while task := reserve(date, cap):
+        i, p, marker, n = task
         try:
-            if (not key or not model or provider not in ("openai","gemini","anthropic")
-                or p.get("analysis",{}).get("scope")!="Excerpts" or today()!=date):
-                continue
-            for slot in range(cap):
-                try:
-                    with Session.begin() as s:
-                        s.add(Job(key=f"guest-call:{date}:{slot}",info={"id":p["id"]}))
-                    break
-                except IntegrityError:
-                    continue
-            else:
-                continue
-            attempted += 1
-            analysis,used=asyncio.run(novelty.detailed(p,provider,model,key))
-            with Session.begin() as s:
-                row=s.get(Job,PREFIX+date,with_for_update=True)
-                items=list(row.info["items"])
-                items[i]=dict(items[i],analysis=analysis)
-                row.info=dict(row.info,items=items)
-                paper=s.get(Paper,p["id"],with_for_update=True)
-                if paper and paper.version==p["version"] and not paper.data.get("analysis"):
-                    paper.data=dict(paper.data,analysis=analysis)
-            completed += 1
+            analysis, _ = asyncio.run(novelty.detailed(p, provider, model, key, concise=bool(n)))
+            if not verified({"analysis": analysis}) or analysis["provider"] != provider:
+                raise ValueError("Missing verified analysis")
         except Exception as exc:
-            status = getattr(getattr(exc, "response", None), "status_code", None)
+            response = getattr(exc, "response", None)
+            status = getattr(response, "status_code", None)
             reason = type(exc).__name__
-            if status and "user location is not supported" in exc.response.text.lower():
+            if status and "user location is not supported" in response.text.lower():
                 reason = "unsupported_location"
-            logging.warning("Daily analysis %s: %s HTTP %s",p["id"],reason,status)
+            fatal = status in (400, 401, 403, 404) or reason == "unsupported_location"
+            logging.warning("Daily analysis %s: %s HTTP %s", p["id"], reason, status)
             with Session.begin() as s:
-                failure=s.get(Job,marker)
-                failure.info=dict(failure.info,error=reason,status=status)
-            if status in (400, 401, 403, 404, 429):
+                work = s.get(Job, marker)
+                work.info = dict(work.info, error=reason, status=status, lease=0, fatal=fatal)
+            if fatal:
                 break
-    if attempted and not completed:
-        raise RuntimeError("No daily AI analyses were saved")
+            failures += 1
+            retry = response.headers.get("Retry-After", "") if status else ""
+            delay = max(2 ** min(failures, 5), 30 if status == 429 else 0)
+            if retry.isdigit():
+                delay = max(delay, int(retry))
+            if delay > 300:
+                break
+            time.sleep(delay)
+            continue
+        failures = 0
+        with Session.begin() as s:
+            row = s.get(Job, PREFIX + date, with_for_update=True)
+            items = list(row.info["items"])
+            if items[i]["id"] != p["id"]:
+                raise RuntimeError("Edition changed during generation")
+            items[i] = dict(items[i], analysis=analysis)
+            row.info = dict(row.info, items=items)
+            work = s.get(Job, marker)
+            work.info = dict(work.info, lease=0, saved=True)
+            progress(row)
+            paper = s.get(Paper, p["id"], with_for_update=True)
+            if paper and paper.version == p["version"] and not paper.data.get("analysis"):
+                paper.data = dict(paper.data, analysis=analysis)
+        if provider == "gemini" and i < SIZE - 1:
+            time.sleep(6)
+    with Session.begin() as s:
+        stats = progress(s.get(Job, PREFIX + date, with_for_update=True))
+    print("Daily coverage", date, stats, flush=True)
+    return stats
 
 
 if __name__ == "__main__":
     import discovery
     discovery.refresh()
-    prepare()
+    result = prepare()
+    if not result or not result["complete"]:
+        raise RuntimeError("Incomplete daily AI coverage")

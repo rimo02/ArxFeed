@@ -88,3 +88,17 @@ curl -fsS https://research.example.com/api/v1/profile
 ```
 
 6. Check the providers list and repeat the browser tests. After editing .env, run the same Compose up command again to recreate affected containers. Keep the same project directory and volume names. Schedule off-host PostgreSQL backups, test recovery, monitor disk usage and provider spend, and prepare a privacy policy, terms and account-deletion information before opening registration publicly. Keep the server clock synchronized for token verification.
+
+## Daily edition worker
+
+The production Japan East job runs at 00:05 UTC. Only the scheduled worker uses
+GUEST_AI_DAILY=45 and GUEST_AI_START=2026-12-20. Keep the web service budget at
+zero. Each provider request consumes one reservation, even on failure. The worker
+prioritizes untried papers and makes at most three attempts per paper. It retries
+with a shorter prompt while keeping quote and number checks enabled.
+
+The daily-v2:YYYY-MM-DD row in ingestion_jobs stores coverage in info.coverage
+(verified, target, papers, requests, complete). Per-paper guest-work records
+store attempts and error categories. An incomplete edition exits with a failure
+status and retains the successful summaries. Check the next run before increasing
+any budget. Missing papers, provider outages and quotas can leave excerpts.
