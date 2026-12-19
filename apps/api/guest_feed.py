@@ -116,7 +116,9 @@ def reserve(date, cap):
         info = dict(id=p["id"], attempts=n + 1, lease=time.time() + 180)
         s.merge(Job(key=marker, info=info))
         s.add(Job(key=prefix + str(used), info={"id": p["id"]}))
-        row.info = dict(row.info, requests=used + 1)
+        row.info = dict(row.info, requests=used + 1,
+                        retries=row.info.get("retries", 0) + int(n > 0),
+                        failures=row.info.get("failures", 0))
         progress(row)
         return i, p, marker, n
 
@@ -151,6 +153,8 @@ def prepare():
             logging.warning("Daily analysis %s: %s HTTP %s", p["id"], reason, status)
             with Session.begin() as s:
                 work = s.get(Job, marker)
+                row = s.get(Job, PREFIX + date, with_for_update=True)
+                row.info = dict(row.info, failures=row.info.get("failures", 0) + 1)
                 work.info = dict(work.info, error=reason, status=status, lease=0, fatal=fatal)
             if fatal:
                 break

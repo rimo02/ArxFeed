@@ -76,6 +76,14 @@ class Event(Base):
 Index("events_target", Event.target, Event.kind)
 
 
+class PaperView(Base):
+    """One view per reader, paper and UTC date."""
+    __tablename__ = "paper_views"
+    day = Column(String, primary_key=True)
+    user = Column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    paper = Column(ForeignKey("papers.id", ondelete="CASCADE"), primary_key=True)
+
+
 class Job(Base):
     __tablename__ = "ingestion_jobs"
     key = Column(String, primary_key=True)

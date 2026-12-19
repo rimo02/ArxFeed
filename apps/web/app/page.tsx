@@ -115,8 +115,6 @@ function Feed() {
     [selected, choose] = useState<Paper[]>([]),
     [solo, setSolo] = useState<Paper[]>([]),
     [collection, setCollection] = useState(""),
-    [admin, setAdmin] = useState(""),
-    [stats, setStats] = useState<any>(),
     [story, setStory] = useState(""),
     [revision, refresh] = useState(0);
   const scroll = useRef<HTMLDivElement>(null),
@@ -214,6 +212,24 @@ function Feed() {
     i === pos && reading.analysis ? { ...d, analysis: reading.analysis } : d,
   );
   const p = papers[pos];
+  useEffect(() => {
+    if (!p || panel) return;
+    let timer: number | undefined;
+    function schedule() {
+      window.clearTimeout(timer);
+      if (document.visibilityState === "visible") {
+        timer = window.setTimeout(() => {
+          api("views", { paper: p.id }).catch(() => {});
+        }, 2000);
+      }
+    }
+    schedule();
+    document.addEventListener("visibilitychange", schedule);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", schedule);
+    };
+  }, [p?.id, panel]);
   const guestEdition =
     !!head?.guestEdition &&
     !solo.length &&
@@ -1314,41 +1330,7 @@ function Feed() {
                     Settings
                   </button>
                 )}
-                {panel === "Settings" && (
-                  <button className="row" onClick={() => show("Admin")}>
-                    Admin
-                  </button>
-                )}
-              </>
-            )}
-            {panel === "Admin" && (
-              <>
-                <input
-                  type="password"
-                  placeholder="Admin key"
-                  onChange={(e) => setAdmin(e.target.value)}
-                />
-                <button
-                  className="mini"
-                  onClick={() =>
-                    api("admin/jobs", null, "GET", admin)
-                      .then(setStats)
-                      .catch(error)
-                  }
-                >
-                  Refresh status
-                </button>
-                <button
-                  className="mini"
-                  onClick={() =>
-                    api("admin/ingestion/trigger", {}, "POST", admin)
-                      .then(() => toast("Queued"))
-                      .catch(error)
-                  }
-                >
-                  Run ingestion
-                </button>
-                <pre>{JSON.stringify(stats, null, 2)}</pre>
+                {user.data?.owner && <a className="row" href="/admin">Owner dashboard <ArrowRight /></a>}
               </>
             )}
             {p && (

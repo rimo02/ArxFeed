@@ -175,6 +175,7 @@ def profile(u=Depends(current), s=Depends(session)):
     return dict(
         preview=not u.name and env("GUEST_PREVIEW") == "1",
         name=u.name,
+        owner=is_owner(u),
         ai=personal.describe(s, u),
         prefs=u.prefs,
         state=state(s, u),
@@ -222,7 +223,7 @@ def logout(
     s=Depends(session),
 ):
     if delete:
-        for cls in (Breakdown, Usage, Credential, Event, Login):
+        for cls in (PaperView, Breakdown, Usage, Credential, Event, Login):
             s.query(cls).filter(cls.user == u.id).delete()
         s.delete(u)
     else:
@@ -830,39 +831,49 @@ def feed(
     )
 
 
-def admin(req: Request):
-    if not env("ADMIN_KEY") or not secrets.compare_digest(
-        req.headers.get("authorization", ""), "Bearer " + env("ADMIN_KEY")
-    ):
-        fail(403, "Admin access required")
+def is_owner(u):
+    sub = env("ADMIN_GOOGLE_SUB", "").strip()
+    return bool(re.fullmatch(r"[0-9]{1,64}", sub) and u and not u.password
+                and u.name == "google:" + sub)
 
 
-@api.get("/admin/jobs", dependencies=[Depends(admin)])
-@api.get("/admin/ingestion/status", dependencies=[Depends(admin)])
-def status(s=Depends(session)):
-    total = s.query(Paper).count()
-    done = (
-        s.query(Paper)
-        .filter(Paper.data["analysis"]["scope"].as_string() != None)
-        .count()
-    )
-    return dict(
-        indexed=total,
-        analyzed=done,
-        pending=total - done,
-        latest=s.scalar(select(func.max(Paper.date))),
-        requestsThisMinute=sum(
-            v for (m, _), v in counts.items() if m == int(time.time() / 60)
-        ),
-        jobs={j.key: j.info for j in s.scalars(select(Job).limit(100))},
-    )
+def owner(req: Request, s=Depends(session)):
+    # Never create a guest account on a failed dashboard request.
+    token = req.cookies.get("pf")
+    login = s.get(Login, digest(token)) if token else None
+    if not login or login.expires <= time.time() or not is_owner(s.get(User, login.user)):
+        fail(403, "Owner access required")
 
 
-@api.post("/admin/ingestion/trigger", dependencies=[Depends(admin)])
-def trigger():
-    from worker import incremental
+@api.get("/admin/access", dependencies=[Depends(owner)])
+def access():
+    return {"owner": True}
 
-    return incremental.delay().id
+
+@api.get("/admin/jobs", dependencies=[Depends(owner)])
+@api.get("/admin/ingestion/status", dependencies=[Depends(owner)])
+@api.get("/admin/dashboard", dependencies=[Depends(owner)])
+def dashboard(s=Depends(session)):
+    from dashboard import report
+    return report(s)
+
+
+class Viewed(BaseModel):
+    paper: str = Field(min_length=1, max_length=200)
+
+
+@api.post("/views")
+def record_view(body: Viewed, u=Depends(current), s=Depends(session)):
+    if pg:
+        from sqlalchemy.dialects.postgresql import insert
+    else:
+        from sqlalchemy.dialects.sqlite import insert
+    if not s.scalar(select(Paper.id).where(Paper.id == body.paper)):
+        fail(404, "Paper unavailable")
+    s.execute(insert(PaperView).values(day=guest_feed.today(), user=u.id,
+                                      paper=body.paper).on_conflict_do_nothing())
+    s.commit()
+    return True
 
 
 app.include_router(api)

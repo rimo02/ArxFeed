@@ -77,7 +77,7 @@ with Path(".env").open("x") as out:
 PY
 ```
 
-4. Edit .env privately on the server. Enter production OAuth credentials, a contact address in ARXIV_AGENT and an optional ADMIN_KEY only if admin endpoints are needed. Keep GUEST_AI_DAILY and DAILY_AI_CALLS at zero until you choose a budget. Never expose secrets as NEXT_PUBLIC variables. Back up PAPERFLOW_KEY separately and securely. Changing it without re-encryption makes stored user keys unreadable.
+4. Edit .env privately on the server. Enter production OAuth credentials, a contact address in ARXIV_AGENT and ADMIN_GOOGLE_SUB on the API only for the dashboard owner. Keep GUEST_AI_DAILY and DAILY_AI_CALLS at zero until you choose a budget. Never expose secrets as NEXT_PUBLIC variables. Back up PAPERFLOW_KEY separately and securely. Changing it without re-encryption makes stored user keys unreadable.
 5. Start the stack with Docker Compose v2 or newer.
 
 ```sh
@@ -102,3 +102,10 @@ The daily-v2:YYYY-MM-DD row in ingestion_jobs stores coverage in info.coverage
 store attempts and error categories. An incomplete edition exits with a failure
 status and retains the successful summaries. Check the next run before increasing
 any budget. Missing papers, provider outages and quotas can leave excerpts.
+
+
+## Production releases
+
+The Vercel project arxfeed tracks main in rimo02/ArxFeed. Its root is apps/web. Push frontend changes to main to release them. Check the deployment for the commit in Vercel. The Azure API and scheduled job are separate releases.
+
+The /admin route and the metrics API require a current Google session matching ADMIN_GOOGLE_SUB on the backend. Use the stable Google subject, never an email or password. Leaving this variable unset disables access. WORKER_RESOURCE_ID and WORKER_READER_CLIENT_ID identify the Azure job and managed identity with Reader scoped to that job. The Azure API serves only aggregate metrics and sanitized run information. Keep credentials out of Vercel and version control.

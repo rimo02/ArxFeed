@@ -13,6 +13,7 @@
 !apps/api/ingestion.py
 !apps/api/local_reading.py
 !apps/api/main.py
+!apps/api/dashboard.py
 !apps/api/migrations/env.py
 !apps/api/migrations/versions/0001_core.py
 !apps/api/migrations/versions/0002_private.py
@@ -31,6 +32,9 @@
 !apps/web/app/layout.tsx
 !apps/web/app/lookahead.ts
 !apps/web/app/page.tsx
+!apps/web/app/admin/page.tsx
+!apps/web/app/admin/overview.tsx
+!apps/web/app/admin/owner.css
 !apps/web/app/research.tsx
 !apps/web/app/style.css
 !apps/web/app/subjects.json
