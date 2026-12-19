@@ -1399,3 +1399,122 @@ body {
 .shell a {
   -webkit-tap-highlight-color: #8883;
 }
+
+/* ArxFeed discovery */
+.shell { --signal: #77e5cf; }
+.shell.light { --signal: #006754; }
+.shell:not(.light) main {
+  background: radial-gradient(ellipse at 50% -25%, #12322e99, transparent 52%);
+}
+.catalogPulse {
+  margin: 12px 0 0 14px;
+  color:var(--sub);
+  font-size:12px;
+  gap:8px;
+}
+.catalogPulse span {
+  width:6px;
+  height:6px;
+  border-radius:50%;
+  background:var(--signal);
+  box-shadow:0 0 0 4px #77e5cf16;
+}
+header .current:after { display:none }
+header .current { color:var(--signal); }
+.tabSignal {
+  position:absolute;
+  height:3px;
+  bottom:4px;
+  width:72%;
+  background:var(--signal);
+  box-shadow:0 1px 15px #77e5cf55;
+  border-radius:10px;
+}
+.shell .stories canvas {filter:none}
+.shell .stories i {border:1px solid var(--line); transition:transform .25s,border-color .25s}
+.shell .stories button:hover i {transform:translateY(-3px);border-color:var(--signal)}
+.followStrip, .paperContext {
+  display:flex;
+  flex-shrink:0;
+  align-items:center;
+  gap:10px;
+}
+.followStrip {overflow-x:auto; scrollbar-width:none; padding:8px 0 18px}
+.followStrip button,.paperContext button {
+  border-radius:40px;
+  border:1px solid var(--line);
+  background:var(--soft);
+  padding:7px 12px;
+  font-size:12px;
+  gap:5px;
+  white-space:nowrap;
+}
+.followStrip button:first-child, .paperContext button {color:var(--signal)}
+.paperContext {
+  justify-content:space-between;
+  margin-bottom:6px;
+  color:var(--signal);
+  font-size:12px;
+  font-weight:600;
+}
+.paperContext span {white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.paperContext svg,.followStrip svg {width:15px;height:15px}
+.paperContext button {padding:4px 10px}
+.paperActive {border-color:color-mix(in srgb,var(--signal) 17%,var(--line))}
+.shell .pickTopics {gap:12px; padding:20px; overflow:auto}
+.pickTopics > small {color:var(--signal);letter-spacing:.19em;font-weight:650}
+.pickTopics h2 {margin:0;letter-spacing:-.04em;font-size:clamp(24px,4vw,38px)}
+.pickTopics p {margin:0 0 12px;color:var(--sub)}
+.pickTopics > div {display:grid;grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px}
+.pickTopics > div button {
+  border:1px solid var(--line); background:var(--card);
+  border-radius:16px; padding:14px; text-align:left;
+  transition:border-color .2s,background .2s;
+}
+.pickTopics > div button:hover {border-color:var(--signal);background:var(--soft)}
+.pickTopics button span {flex:1}
+.pickTopics button small {margin-top:4px;font-size:11px}
+.pickTopics canvas {width:44px;height:44px;border-radius:50%}
+.pickTopics > button {margin-top:12px;color:var(--signal)}
+@media (prefers-reduced-motion:no-preference) {
+  .stage {--offset:32px;animation:feedEnter .36s cubic-bezier(.2,.78,.24,1)}
+  .stage[data-entry="left"] {--offset:-32px}
+  .paperActive .copy {animation:paperEnter .31s ease-out}
+  @keyframes feedEnter {from {opacity:.25;transform:translateX(var(--offset))} to{opacity:1;transform:none}}
+  @keyframes paperEnter {from{opacity:.55;transform:translateY(9px)}to{opacity:1;transform:none}}
+}
+@media(max-width:900px) {
+  .catalogPulse {display:none}
+  .followStrip {padding-inline:14px}
+  .pickTopics > div button {padding:10px; gap:6px;font-size:13px}
+  .pickTopics canvas {width:30px;height:30px}
+  .pickTopics > div svg {width:16px}
+  .paperContext {padding-right:35px}
+}
+@media(max-height:740px) {
+  .paperContext {margin-bottom:1px}
+  .copy {padding-block:10px}
+  .pickTopics {align-content:start}
+}
+@media(max-width:375px) {header {gap:12px} header button{font-size:13px}}
+.originalHero .sourceText {
+  position:relative;
+  isolation:isolate;
+  background:linear-gradient(115deg,#10161e 5%,#141c28 55%,#18232c);
+}
+.sourceText .signalArt {
+  position:absolute;
+  inset:0;
+  z-index:-1;
+  width:100%;
+  height:100%;
+  fill:none;
+  stroke:currentColor;
+  stroke-width:1.1;
+  opacity:.62;
+  mask-image:linear-gradient(100deg,transparent 10%,#0001 45%,#0004 74%,black);
+}
+.originalHero .sourceText small {color:#b4cfde;font-weight:600;letter-spacing:.12em;font-size:10px;text-transform:uppercase}
+.originalHero .sourceText strong {max-width:88%;text-shadow:0 1px 6px #060d18}
+@media(min-height:800px) { .copy h1 {-webkit-line-clamp:3} }
+@media(max-height:680px) { .originalHero .sourceText small {display:none} .originalHero .sourceText {padding-top:42px} }

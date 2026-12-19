@@ -153,3 +153,31 @@ def test_incomplete_is_durable_and_budget_is_hard(c, monkeypatch):
     assert guest_feed.prepare() == result
     assert len(calls) == 45 and calls.count("0") == 1
     assert len(set(calls[:35])) == 35
+
+def test_catalog_scroll_follows_and_refresh(c, monkeypatch):
+    from db import save
+    monkeypatch.setenv("CATALOG_FEED", "1")
+    monkeypatch.setenv("GUEST_PREVIEW", "0")
+    monkeypatch.setattr(guest_feed, "today", lambda: "2099-07-01")
+    def paper(n):
+        return dict(id=f"catalog-{n}", version=1, date="2099-06-30", title="Sample",
+                    authors=["Example"], categories=["cs.CV"], abstract="A new approach.")
+    with Session.begin() as s:
+        for i in range(80):
+            save(s, paper(i))
+    path = "/api/v1/feed/"
+    first = c.get(path+"for-you?limit=20").json()
+    pages = [first]
+    for _ in range(3):
+        pages.append(c.get(path+"for-you", params=dict(limit=20, cursor=pages[-1]["next"],
+                                                       snapshot=first["snapshot"])).json())
+    assert len({d["id"] for page in pages for d in page["items"]}) == 80
+    assert first["featuredCount"] == 35
+    latest = c.get(path+"latest").json()
+    with Session.begin() as s:
+        save(s, dict(paper(100), date="2099-07-01"))
+    assert c.get(path+"latest", params={"snapshot":latest["snapshot"]}).json()["items"] == latest["items"]
+    assert c.get(path+"latest").json()["items"][0]["id"] == "catalog-100"
+    c.post("/api/v1/interactions", json=dict(kind="follow",target="cs.CV")).raise_for_status()
+    following = c.get(path+"following").json()
+    assert following["next"] and all("cs.CV" in d["categories"] for d in following["items"])

@@ -10,7 +10,7 @@ import {
   useQuery,
 } from "@tanstack/react-query";
 import { create } from "zustand";
-import { motion } from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
 import {
   Home,
   Compass,
@@ -121,7 +121,7 @@ function Feed() {
     [revision, refresh] = useState(0);
   const scroll = useRef<HTMLDivElement>(null),
     timer = useRef<any>(null),
-    touch = useRef(0);
+    touch = useRef([0, 0]);
   const toast = (s: string) => {
     notify(s);
     clearTimeout(timer.current);
@@ -132,6 +132,9 @@ function Feed() {
     queryFn: () => api("profile"),
   });
   const st: State = user.data?.state || {};
+  const reduceMotion = useReducedMotion();
+  const positions = useRef<Record<string, number>>({});
+  const [direction, setDirection] = useState(1);
   const preview = !!user.data?.preview;
   useEffect(() => {
     if (preview && (mode !== "For You" || filters || pos >= 35)) reset();
@@ -139,7 +142,7 @@ function Feed() {
   const params = new URLSearchParams(filters);
   const live = params.get("remote") === "1";
   const feed = useInfiniteQuery({
-    queryKey: ["feed", mode, filters, revision],
+    queryKey: ["feed", mode, filters, revision, mode === "Following" ? Object.keys(st.follow || {}) : null],
     enabled: !!user.data && !solo.length && (!preview || (mode === "For You" && !filters)),
     initialPageParam: { cursor: 0, snapshot: 0, provider: "" },
     retry: false,
@@ -184,8 +187,8 @@ function Feed() {
   const freshness = useQuery({
     queryKey: ["freshness"],
     queryFn: () => api("archive"),
-    enabled: latest,
-    refetchInterval: latest ? 30000 : false,
+    enabled: !!user.data,
+    refetchInterval: latest ? 60000 : 300000,
     staleTime: 0,
   });
   const newer =
@@ -256,6 +259,7 @@ function Feed() {
       show("Profile");
       return;
     }
+    positions.current = {};
     setMode(m);
     setFilters(f);
     setSolo(arr);
@@ -265,6 +269,18 @@ function Feed() {
     refresh((x) => x + 1);
     scroll.current?.scrollTo(0, 0);
     history.replaceState(null, "", "/");
+  }
+  function switchFeed(next: string) {
+    if (next === mode || filters || solo.length || !modes.slice(0,3).includes(mode)) {
+      reset(next);
+      return;
+    }
+    positions.current[mode] = pos;
+    setDirection(modes.indexOf(next) > modes.indexOf(mode) ? 1 : -1);
+    setMode(next);
+    setStory("");
+    setPos(positions.current[next] || 0);
+    show("");
   }
   function focus(d: Paper) {
     reset("For You", "", [d, ...papers.filter((x) => x.id !== d.id)]);
@@ -302,11 +318,11 @@ function Feed() {
       feed.fetchNextPage();
     if (p && !solo.length)
       sessionStorage.pf = JSON.stringify({ mode, filters, pos });
-  }, [pos, papers.length, feed.hasNextPage]);
+  }, [pos, papers.length, feed.hasNextPage, mode]);
   useEffect(() => {
     if (p && scroll.current && pos && scroll.current.scrollTop === 0)
       scroll.current.scrollTop = scroll.current.clientHeight * pos;
-  }, [!!p]);
+  }, [!!p, mode]);
   useEffect(() => {
     function keys(e: KeyboardEvent) {
       if (e.key === "Escape") {
@@ -319,6 +335,12 @@ function Feed() {
         e.target instanceof HTMLTextAreaElement
       )
         return;
+      if (["ArrowLeft", "ArrowRight"].includes(e.key) &&
+          !(e.target instanceof HTMLSelectElement) && modes.slice(0,3).includes(mode)) {
+        e.preventDefault();
+        switchFeed(modes[(modes.indexOf(mode)+(e.key === "ArrowRight" ? 1 : 2)) % 3]);
+        return;
+      }
       if (e.key === "/") {
         e.preventDefault();
         show("Search");
@@ -333,7 +355,7 @@ function Feed() {
     }
     window.addEventListener("keydown", keys);
     return () => window.removeEventListener("keydown", keys);
-  }, [panel, pos]);
+  }, [panel, pos, mode, filters, solo]);
 
   async function action(kind: string, target = p?.id, value?: string) {
     if (!target) return;
@@ -342,6 +364,11 @@ function Feed() {
         v = value ?? (before ? "" : "1");
       const state = await api("interactions", { kind, target, value: v });
       client.setQueryData(["profile"], (old: any) => ({ ...old, state }));
+      if (kind === "follow") {
+        positions.current.Following = 0;
+        if (mode === "Following") { setPos(0); scroll.current?.scrollTo(0, 0); }
+        toast(v ? "Following " + target : "Unfollowed " + target);
+      }
       if (kind === "hide" && v) {
         show("");
         jump(pos + 1);
@@ -447,6 +474,9 @@ function Feed() {
           <img src="/mark.svg" alt="" />
           ArxFeed
         </button>
+        <button className="catalogPulse" onClick={() => reset("Latest")} title="Browse the latest papers">
+          <span />{freshness.data?.indexed?.toLocaleString("en-US") || "…"} papers indexed
+        </button>
         <nav>
           {navigation.map((Icon, i) => (
             <button
@@ -495,11 +525,12 @@ function Feed() {
             <button
               key={m}
               className={m === mode ? "current" : ""}
-              onClick={() => reset(m)}
+              aria-pressed={m === mode}
+              onClick={() => switchFeed(m)}
             >
-              {m === "For You" && user.data && !user.data.name
-                ? "Daily picks"
-                : m}
+              {m}
+              {m === mode && <motion.span className="tabSignal" layoutId="current-feed"
+                transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 425, damping: 34 }} />}
             </button>
           ))}
           <button
@@ -510,7 +541,12 @@ function Feed() {
             <SlidersHorizontal />
           </button>
         </header>
-        {latest ? (
+        {mode === "Following" && !solo.length && !filters ? (
+          <div className="followStrip">
+            <button onClick={() => show("Explore")}><Plus/> Follow topics</button>
+            {Object.keys(st.follow || {}).map(t => <button key={t} onClick={() => reset("Latest","category="+encodeURIComponent(t),[],t)}>{t}</button>)}
+          </div>
+        ) : latest ? (
           <div className="story streamHead">
             <select
               className="subjectPicker"
@@ -613,7 +649,7 @@ function Feed() {
             ))}
           </div>
         )}
-        <div className="stage">
+        <div className="stage" key={mode} data-entry={direction > 0 ? "right" : "left"}>
           {feed.isFetchNextPageError && (
             <button
               className="mini loadPage"
@@ -635,10 +671,14 @@ function Feed() {
                 ),
               )
             }
-            onTouchStart={(e) => (touch.current = e.touches[0].clientX)}
+            onTouchStart={(e) => { touch.current = [e.touches[0].clientX, e.touches[0].clientY]; }}
             onTouchEnd={(e) => {
-              let dx = touch.current - e.changedTouches[0].clientX;
-              if (story && Math.abs(dx) > 60) jump(pos + Math.sign(dx));
+              const dx = touch.current[0] - e.changedTouches[0].clientX;
+              const dy = touch.current[1] - e.changedTouches[0].clientY;
+              if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy)*1.7) return;
+              const target = modes.slice(0,3)[modes.indexOf(mode)+Math.sign(dx)];
+              if (story) jump(pos + Math.sign(dx));
+              else if (target && !filters) switchFeed(target);
             }}
           >
             {papers.length > 0 ? (
@@ -662,7 +702,7 @@ function Feed() {
                       aria-hidden={j !== pos}
                       inert={j !== pos}
                     >
-                      <article>
+                      <article className={j === pos ? "paperActive" : ""}>
                         <div
                           className="hero originalHero"
                           onClick={() => show("Figure")}
@@ -684,6 +724,14 @@ function Feed() {
                           </button>
                         </div>
                         <div className="copy">
+                          <div className="paperContext">
+                            <span>{mode === "For You" && j < (head?.featuredCount || 0)
+                              ? "Daily selection" : mode === "Following" ? d.reason || "Following"
+                              : mode === "Latest" ? "Latest · " + category : d.reason || category}</span>
+                            <button onClick={() => action("follow",category)} aria-label={(has("follow",category) ? "Unfollow " : "Follow ")+category}>
+                              {has("follow",category) ? <Check/> : <Plus/>}{category}
+                            </button>
+                          </div>
                           <div className="meta">
                             <span>
                               {d.authors[0]}
@@ -782,23 +830,12 @@ function Feed() {
                     <div>
                       <Sparkles size={38} />
                       <small>
-                        {guestEdition ? "DAILY PICKS" : "FOR YOU"} · {papers.length}{" "}
+                        FOR YOU · {papers.length}{" "}
                         PAPERS
                       </small>
                       <h1>You’ve reached the end.</h1>
-                      <p>
-                        {!user.data?.name
-                          ? "Sign in to browse earlier editions. Connect your own API key for a curated feed."
-                          : !user.data?.ai?.configured
-                            ? "Connect your own API key for more papers tailored to what you read, save and follow. Your provider may charge for AI analysis."
-                            : "You’re caught up. Explore another topic or come back for new papers."}
-                      </p>
-                      <button
-                        className="primary"
-                        onClick={() => show(!user.data?.name ? "Profile" : user.data?.ai?.configured ? "Explore" : "Settings")}
-                      >
-                        {!user.data?.name ? "Sign in to continue" : user.data?.ai?.configured ? "Explore topics" : "Connect an API key"} <ArrowRight />
-                      </button>
+                      <p>You’ve explored this feed. Check the latest arrivals or discover another topic.</p>
+                      <button className="primary" onClick={() => reset("Latest")}>Latest papers <ArrowRight /></button>
                       <button className="mini" onClick={() => jump(0)}>
                         Back to the top
                       </button>
@@ -810,7 +847,16 @@ function Feed() {
                 )}
               </div>
             ) : (
-              <div className="empty">
+              mode === "Following" && !feed.isFetching && !feed.error && !user.error && !Object.keys(st.follow || {}).length ? (
+                <div className="empty pickTopics">
+                  <small>FOLLOWING</small>
+                  <h2>What are you curious about?</h2>
+                  <p>Pick a field to see its newest papers here.</p>
+                  <div>{[["AI","cs.AI"],["Quantum","quant-ph"],["Robotics","cs.RO"],["Vision","cs.CV"],["Language","cs.CL"],["Cosmology","astro-ph.CO"]].map(([title,code], i) =>
+                    <button key={code} onClick={() => action("follow",code)}><Art index={i}/><span>{title}<small>{code}</small></span><Plus/></button>)}</div>
+                  <button onClick={() => show("Explore")}>Browse all topics <ArrowRight/></button>
+                </div>
+              ) : <div className="empty">
                 {user.error || feed.error
                   ? "Connection failed"
                   : feed.isFetching || user.isLoading

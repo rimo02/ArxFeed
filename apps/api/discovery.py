@@ -22,7 +22,7 @@ def lock(name, timeout=30):
         ):
             yield
     else:
-        with FileLock(str(Path(__file__).parent / (".arxiv-" + name)), timeout=timeout):
+        with FileLock(str(ar.LocalGate().base / (".arxiv-" + name)), timeout=timeout):
             yield
 
 

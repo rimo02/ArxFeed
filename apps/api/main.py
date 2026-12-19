@@ -547,11 +547,12 @@ def feed(
     u=Depends(current),
     s=Depends(session),
 ):
+    catalog = env("CATALOG_FEED") == "1"
     if not u.name and env("GUEST_PREVIEW") == "1":
         if req.url.path.endswith(("/feed", "/feed/for-you")) and mode == "for-you":
             return guest_feed.page(cursor, limit)
         fail(401, "Sign in to continue beyond the daily picks")
-    if not u.name and req.url.path.endswith("/feed/for-you"):
+    if not catalog and not u.name and req.url.path.endswith("/feed/for-you"):
         return guest_feed.page(cursor,limit)
     if (env("GUEST_PREVIEW") == "1" and u.name and mode == "for-you"
             and req.url.path.endswith(("/feed", "/feed/for-you"))
@@ -572,6 +573,13 @@ def feed(
         return discovery.search(q, cursor)
     stmt = select(Paper)
     info = {}
+    continuous = catalog and mode == "for-you" and not any(
+        (q, category, subjects, author, since, depth, difficulty))
+    if catalog and mode in ("latest", "following", "for-you"):
+        snapshot = snapshot or time.time()
+        info["snapshot"] = snapshot
+        stmt = stmt.where(Paper.added <= snapshot,
+                          func.coalesce(Paper.data["withdrawn"].as_boolean(), False) == False)
     if mode == "latest" and not q:
         snapshot = snapshot or time.time()
         stmt = stmt.where(Paper.added <= snapshot)
@@ -691,7 +699,35 @@ def feed(
         info["snapshot"] = snapshot
         order_key = (u.id, mode, category, author, since, depth, difficulty, snapshot)
     prior = cached_page(s, order_key, cursor, limit) if cursor else None
-    if prior is not None:
+    if continuous:
+        # Pin the daily issue, then page through the rest without loading the catalog.
+        issue = guest_feed.edition()
+        hidden = set(st.get("hide", {}))
+        featured = [d for d in issue["items"] if d["id"] not in hidden and not d.get("withdrawn")]
+        info["guestEdition"] = issue["day"]
+        info["featuredCount"] = len(featured)
+        info["suggestedTopics"] = []
+        prefix = featured[cursor:cursor + limit + 1]
+        data = prefix
+        if len(prefix) <= limit:
+            exclude = hidden.union(d["id"] for d in featured)
+            tail = stmt.where(Paper.id.notin_(exclude)).offset(max(0, cursor-len(featured)))
+            batch = [r.data for r in s.scalars(tail.limit(limit + 1 - len(prefix)))]
+            more = len(batch) + len(prefix) > limit
+            batch = batch[:limit-len(prefix)]
+            # Rank inside a fixed page so changing interests cannot rearrange other pages.
+            context = set()
+            for kind in ("like", "bookmark", "read"):
+                context.update(list(st.get(kind, {}))[:12])
+            ids = {d["id"] for d in batch}
+            items = {d["id"]: d for d in batch}
+            if context:
+                items.update({r.id: r.data for r in s.scalars(select(Paper).where(Paper.id.in_(context)))})
+            ranked = rank(items, st, "for-you", {}, suggestions=info["suggestedTopics"])
+            data = prefix + [d for d in ranked if d["id"] in ids]
+            if more:
+                info["moreCatalog"] = True
+    elif prior is not None:
         data = prior
     elif mode in ("latest", "saved", "following") or q:
         data = [x.data for x in s.scalars(stmt.offset(cursor).limit(limit + 1))]
@@ -790,7 +826,7 @@ def feed(
     return dict(
         **info,
         items=[preview(d) for d in data[:limit]],
-        next=cursor + limit if len(data) > limit else None,
+        next=cursor + limit if len(data) > limit or info.get("moreCatalog") else None,
     )
 
 

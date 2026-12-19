@@ -4,6 +4,12 @@
 
 Research discovery through vertical reels. Open http://localhost:3000 and use the mouse wheel, touch, arrows or Space. Open QLoRA and expand the original diagram to see the caption and PDF page. Open [Schanuel’s conjecture](http://localhost:3000/?paper=schanuel) for a proof sketch and independent verification link. Use More for collections, highlights, notes, comparisons, topic follows and feedback. Guest data lives in the database and is linked to a cookie.
 
+## Discover papers
+
+For You starts with the daily edition and continues through the catalog. Following collects papers from topics and authors you follow. Latest sorts by publication date and lets you refresh when the index updates. Swipe sideways or press the left and right arrow keys to change feeds. Scroll vertically to read the next paper.
+
+The production API uses CATALOG_FEED=1 and GUEST_PREVIEW=0. Guest readers can browse without connecting a model. The daily selection has a separate analysis budget. Other papers show excerpts when an analysis is unavailable. The metadata pipeline checks arXiv while the API is active and during the scheduled daily run. The initial PostgreSQL import in apps/api/backfill.py is a one-time operation, independent of the ongoing refresh.
+
 ## Personal AI analysis
 
 1. Register or sign in under Profile. Open Settings → Your AI provider (on mobile, Profile → Settings).

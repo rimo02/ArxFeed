@@ -703,12 +703,13 @@ export function Original({
     );
   return (
     <div className="sourceText">
+      {!expanded && <SignalLines id={p.id} />}
       <small>
         {isLoading
           ? "Checking original figures…"
           : p.id === "schanuel"
             ? "Formal proof"
-            : "Source text · No reusable figure loaded"}
+            : expanded ? "Source text · No reusable figure loaded" : "From the paper"}
       </small>
       <strong>{p.abstract || p.title}</strong>
       {expanded && (
@@ -812,5 +813,21 @@ export function Evidence({
         </div>
       ))}
     </div>
+  );
+}
+
+
+function SignalLines({ id }: { id: string }) {
+  const seed = Array.from(id).reduce((n,c) => (n*31 + c.charCodeAt(0)) % 997, 7);
+  const hue = [165, 208, 264, 28, 335][seed % 5];
+  return (
+    <svg className="signalArt" aria-hidden="true" viewBox="0 0 640 300" preserveAspectRatio="none"
+      style={{ color: `hsl(${hue} 84% 72%)` }}>
+      {Array.from({ length: 39 }, (_,i) => {
+        const y = 48 + i*6;
+        const bend = Math.round(64 * Math.sin(i/10 + seed));
+        return <path key={i} d={`M-10 ${y} C200 ${y-80} 280 ${y+140} 385 ${y+bend} S540 ${y-190+bend} 670 ${y+25-bend}`}/>;
+      })}
+    </svg>
   );
 }

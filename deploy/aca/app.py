@@ -28,7 +28,8 @@ wait -n
 exit 1
 """]
     api["env"] = [
-        dict(name="GUEST_PREVIEW", value="1"),
+        dict(name="GUEST_PREVIEW", value="0"),
+        dict(name="CATALOG_FEED", value="1"),
         dict(name="DATABASE_URL", secretRef="database-url"),
         dict(name="PAPERFLOW_KEY", secretRef="paperflow-key"),
         dict(name="ORIGIN", value="https://arxfeed.vercel.app"),

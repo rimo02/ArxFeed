@@ -138,7 +138,9 @@ class LocalGate:
     def __init__(self):
         from pathlib import Path
 
-        self.base = Path(__file__).parent
+        import tempfile
+        self.base = Path(tempfile.gettempdir()) / "arxfeed-gate"
+        self.base.mkdir(mode=0o700, exist_ok=True)
 
     def lock(self, *args, **kwargs):
         from filelock import FileLock
