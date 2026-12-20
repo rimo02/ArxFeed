@@ -181,3 +181,33 @@ def test_catalog_scroll_follows_and_refresh(c, monkeypatch):
     c.post("/api/v1/interactions", json=dict(kind="follow",target="cs.CV")).raise_for_status()
     following = c.get(path+"following").json()
     assert following["next"] and all("cs.CV" in d["categories"] for d in following["items"])
+
+
+def test_visit_order_is_stable_and_new_arrivals_surface(c, monkeypatch):
+    from db import save
+    monkeypatch.setenv("CATALOG_FEED", "1")
+    monkeypatch.setenv("GUEST_PREVIEW", "0")
+    date = "2099-12-31"
+    monkeypatch.setattr(guest_feed, "today", lambda: date)
+    def paper(n):
+        return dict(id=f"visit-{n}", version=1, date=date, title=f"Paper {n}",
+                    authors=["Example"], categories=["cs.CV"], abstract="A new approach.")
+    with Session.begin() as s:
+        for i in range(80):
+            save(s, paper(i))
+    path = "/api/v1/feed/for-you"
+    def page(visit, cursor=0, snapshot=0):
+        return c.get(path, params=dict(visit=visit, cursor=cursor, snapshot=snapshot, limit=20)).json()
+    first = page("123")
+    assert first["items"] == page("123")["items"]
+    assert first["items"] != page("456")["items"]
+    with Session.begin() as s:
+        save(s, paper(100))
+    assert page("456")["items"][0]["id"] == "visit-100"
+    pages = [first]
+    while pages[-1]["next"] is not None:
+        pages.append(page("123", pages[-1]["next"], first["snapshot"]))
+    ids = [p["id"] for batch in pages for p in batch["items"]]
+    assert len(ids) == len(set(ids))
+    assert {f"visit-{i}" for i in range(80)} <= set(ids)
+    assert "visit-100" not in ids

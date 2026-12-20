@@ -133,6 +133,9 @@ function Feed() {
   const reduceMotion = useReducedMotion();
   const positions = useRef<Record<string, number>>({});
   const [direction, setDirection] = useState(1);
+  const [visit, setVisit] = useState(0);
+  const newVisit = () => Math.floor(Math.random() * 0x100000000) + 1;
+  useEffect(() => { setVisit(newVisit()); }, []);
   const preview = !!user.data?.preview;
   useEffect(() => {
     if (preview && (mode !== "For You" || filters || pos >= 35)) reset();
@@ -140,8 +143,8 @@ function Feed() {
   const params = new URLSearchParams(filters);
   const live = params.get("remote") === "1";
   const feed = useInfiniteQuery({
-    queryKey: ["feed", mode, filters, revision, mode === "Following" ? Object.keys(st.follow || {}) : null],
-    enabled: !!user.data && !solo.length && (!preview || (mode === "For You" && !filters)),
+    queryKey: ["feed", mode, filters, revision, mode === "For You" && !filters ? visit : 0, mode === "Following" ? Object.keys(st.follow || {}) : null],
+    enabled: !!user.data && !solo.length && (mode !== "For You" || !!filters || !!visit) && (!preview || (mode === "For You" && !filters)),
     initialPageParam: { cursor: 0, snapshot: 0, provider: "" },
     retry: false,
     queryFn: ({ pageParam: { cursor, snapshot, provider } }) =>
@@ -154,7 +157,7 @@ function Feed() {
               cursor +
               "&snapshot=" +
               snapshot +
-              "&" +
+              "&visit=" + (mode === "For You" && !filters ? visit : "") + "&" +
               filters,
           ),
     getNextPageParam: (p) =>
@@ -191,6 +194,8 @@ function Feed() {
   });
   const newer =
     latest && freshness.data?.recent?.updated > (head?.snapshot || Infinity);
+  const freshFeed = !filters && !solo.length && ["For You", "Latest"].includes(mode) &&
+    freshness.data?.newestAdded > (head?.snapshot || Infinity);
   const loaded: Paper[] = solo.length
     ? solo
     : Array.from(
@@ -276,6 +281,7 @@ function Feed() {
       return;
     }
     positions.current = {};
+    if (m === "For You" && !f) setVisit(newVisit());
     setMode(m);
     setFilters(f);
     setSolo(arr);
@@ -606,7 +612,7 @@ function Feed() {
                     : "Loading…"}
             </small>
             <button className="mini" onClick={() => browse(group, sub)}>
-              {newer ? "New papers ↑" : "Refresh"}
+              {newer || freshFeed ? "New papers ↑" : "Refresh"}
             </button>
           </div>
         ) : story || filters || solo.length ? (
@@ -632,6 +638,7 @@ function Feed() {
           </div>
         ) : (
           <div className="stories">
+            {freshFeed && <button onClick={() => reset(mode)}><SignInArrow /> New papers</button>}
             {mode === "For You" &&
               head?.suggestedTopics?.map((code: string, index: number) => {
                 const subject = Object.keys(groups).find(

@@ -23,9 +23,12 @@ async def lifespan(app):
             await asyncio.to_thread(discovery.refresh)
             await asyncio.sleep(60)
 
+    # Production can refresh metadata while serving traffic without running
+    # publisher-funded AI generation in the API process.
+    metadata_enabled = env("LIVE_FEED", "1") == "1" or env("CATALOG_METADATA_REFRESH", env("CATALOG_FEED", "0")) == "1"
     task = (
         asyncio.create_task(pipeline())
-        if env("LIVE_FEED", "1") == "1" and not env("REDIS_URL")
+        if metadata_enabled and not env("REDIS_URL")
         else None
     )
     async def daily():
@@ -501,6 +504,7 @@ def live(
 def coverage(s=Depends(session)):
     return dict(
         indexed=s.query(Paper).count(),
+        newestAdded=s.scalar(select(func.max(Paper.added))) or 0,
         complete=ingestion.previous("oai:").get("done", False),
         recent=ingestion.previous(discovery.LATEST),
     )
@@ -544,6 +548,7 @@ def feed(
     depth: str = "",
     difficulty: str = "",
     cursor: int = Query(0, ge=0),
+    visit: str = Query("", max_length=32, pattern=r"^[a-zA-Z0-9]*$"),
     limit: int = Query(12, ge=1, le=50),
     u=Depends(current),
     s=Depends(session),
@@ -705,6 +710,15 @@ def feed(
         issue = guest_feed.edition()
         hidden = set(st.get("hide", {}))
         featured = [d for d in issue["items"] if d["id"] not in hidden and not d.get("withdrawn")]
+        if visit:
+            # Keep the order stable across pages of one visit.
+            featured.sort(key=lambda d: hashlib.sha256((visit + ":" + d["id"]).encode()).digest())
+            # Surface papers indexed after the edition was created immediately.
+            excluded = hidden.union(d["id"] for d in featured)
+            arrivals = s.scalars(stmt.where(Paper.added > issue.get("created", snapshot),
+                                            Paper.id.notin_(excluded))
+                                 .limit(3))
+            featured = [r.data for r in arrivals] + featured
         info["guestEdition"] = issue["day"]
         info["featuredCount"] = len(featured)
         info["suggestedTopics"] = []
